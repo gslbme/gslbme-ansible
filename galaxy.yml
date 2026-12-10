@@ -1,0 +1,28 @@
+---
+namespace: gslbme
+name: dns
+version: 1.0.0
+readme: README.md
+authors:
+  - GSLB.me contributors
+description: >-
+  Ansible collection to manage GSLB.me authoritative DNS zones and records
+  through the GSLB.me REST API 2.0, with TLS verification enabled by default.
+license:
+  - GPL-3.0-or-later
+tags:
+  - dns
+  - gslb
+  - networking
+  - cloud
+repository: https://github.com/gslbme/gslbme-ansible
+documentation: https://github.com/gslbme/gslbme-ansible/tree/main/docs
+homepage: https://gslb.me
+issues: https://github.com/gslbme/gslbme-ansible/issues
+build_ignore:
+  - .git
+  - .github
+  - .build
+  - "*.tar.gz"
+  - tests/output
+  - .pytest_cache

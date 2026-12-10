@@ -1,0 +1,4 @@
+---
+# Copy to vault.yml and encrypt: ansible-vault encrypt examples/group_vars/all/vault.yml
+gslbme_username: you@example.com
+gslbme_password: your-GSLB.me-API-password

@@ -1,0 +1,24 @@
+---
+# Create or update zones. Run with: ansible-playbook examples/zone.yml --check --diff
+- name: GSLB.me zones
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: "{{ gslbme_username }}"
+      password: "{{ gslbme_password }}"
+  vars:
+    zones:
+      - { zone: zone1.example, contact_email: admin@zone1.example, ttl: 3600 }
+      - { zone: zone2.example, contact_email: admin@zone2.example, ttl: 7200, enabled: false, vanity_dns: true }
+  tasks:
+    - name: Ensure zones
+      gslbme.dns.zone:
+        zone: "{{ item.zone }}"
+        contact_email: "{{ item.contact_email }}"
+        ttl: "{{ item.ttl }}"
+        enabled: "{{ item.enabled | default(omit) }}"
+        vanity_dns: "{{ item.vanity_dns | default(omit) }}"
+      loop: "{{ zones }}"
+      loop_control:
+        label: "{{ item.zone }}"
