@@ -13,7 +13,10 @@ short_description: Manage DNS records in a GSLB.me zone
 version_added: "1.0.0"
 description:
   - Add, update or remove a resource record in a GSLB.me zone.
-  - A record is identified by its B(name), B(type) and B(value), so several values for one name (round-robin A records, multiple MX or TXT) can coexist. Use O(exclusive) to make a value the only one of its name and type.
+  - >-
+    A record is identified by its B(name), B(type) and B(value), so several values for one name
+    (round-robin A records, multiple MX or TXT) can coexist. Use O(exclusive) to make a value the
+    only one of its name and type.
   - Idempotent, nothing is sent to the API when the zone already matches.
   - Record changes become active after the zone is committed, see M(gslbme.dns.zone_commit) or O(commit).
 extends_documentation_fragment:
