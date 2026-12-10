@@ -1,0 +1,11 @@
+.build/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tar.gz
+tests/output/
+# never commit credentials
+examples/group_vars/all/vault.yml
+*.vault
+.env

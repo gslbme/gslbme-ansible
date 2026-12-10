@@ -1,0 +1,29 @@
+---
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core
+      - name: Build
+        run: ansible-galaxy collection build --force
+      - name: GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: gslbme-dns-*.tar.gz
+          generate_release_notes: true
+      - name: Publish to Ansible Galaxy
+        env:
+          GALAXY_API_KEY: ${{ secrets.GALAXY_API_KEY }}
+        run: |
+          if [ -z "$GALAXY_API_KEY" ]; then echo "GALAXY_API_KEY not set, skipping Galaxy publish"; exit 0; fi
+          ansible-galaxy collection publish gslbme-dns-*.tar.gz --token "$GALAXY_API_KEY"

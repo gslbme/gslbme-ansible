@@ -1,0 +1,3 @@
+---
+skip_list:
+  - args  # module_defaults credentials are not resolved by ansible-lint

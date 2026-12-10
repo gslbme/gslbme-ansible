@@ -1,0 +1,42 @@
+---
+# Zone + records + commit, credentials from Ansible Vault.
+#   cp examples/group_vars/all/vault.yml.example examples/group_vars/all/vault.yml
+#   ansible-vault encrypt examples/group_vars/all/vault.yml
+#   ansible-playbook examples/full_zone.yml -e zone_name=example.com --ask-vault-pass
+- name: Full GSLB.me zone
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: "{{ gslbme_username }}"
+      password: "{{ gslbme_password }}"
+  vars:
+    zone_name: example.com
+  tasks:
+    - name: Zone
+      gslbme.dns.zone:
+        zone: "{{ zone_name }}"
+        contact_email: "hostmaster@{{ zone_name }}"
+        ttl: 7200
+
+    - name: Records
+      gslbme.dns.record:
+        zone: "{{ zone_name }}"
+        name: "{{ item.name }}"
+        type: "{{ item.type }}"
+        value: "{{ item.value }}"
+        ttl: "{{ item.ttl | default(600) }}"
+        state: "{{ item.state | default('present') }}"
+      loop:
+        - { name: www, type: A, value: 192.0.2.10 }
+        - { name: www, type: A, value: 192.0.2.11 }
+        - { name: mail, type: A, value: 192.0.2.20 }
+        - { name: "@", type: MX, value: "10 mail" }
+        - { name: "@", type: TXT, value: "v=spf1 mx -all" }
+        - { name: old, type: CNAME, value: www.google.com., state: absent }
+      loop_control:
+        label: "{{ item.name }} {{ item.type }} {{ item.value }}"
+
+    - name: Commit
+      gslbme.dns.zone_commit:
+        zone: "{{ zone_name }}"

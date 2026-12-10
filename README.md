@@ -1,0 +1,142 @@
+# gslbme.dns, Ansible collection for GSLB.me
+
+[![CI](https://github.com/gslbme/gslbme-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/gslbme/gslbme-ansible/actions/workflows/ci.yml)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+
+Manage [GSLB.me](https://gslb.me) authoritative DNS **zones** and **records** from Ansible
+through the [GSLB.me REST API 2.0](https://docs.gslb.me/): idempotent, check-mode and
+`--diff` aware, and **secure by default**.
+
+## Highlights
+
+- **TLS verification is always on by default.** The API authenticates with HTTP Basic, so an
+  unverified connection leaks your account e-mail and API password to anyone able to intercept it.
+  The legacy modules disabled verification; see [docs/security.md](docs/security.md). Private CA or
+  inspecting proxy? Use `ca_path`, not `validate_certs: false`.
+- **Real idempotency.** Records are identified by *name + type + value*, so round-robin A records,
+  multiple MX or TXT values coexist, and re-running a play changes nothing.
+  `exclusive: true` makes a value the only one of its name and type.
+- **Explicit commit workflow.** `zone_commit` only commits when the zone reports pending changes.
+- **Check mode and diff** on every module. Read-only records are never touched.
+- **Credentials handled properly:** `no_log`, environment variable fallback, `module_defaults`, Vault friendly.
+- **No third-party Python dependencies** (the legacy code needed `requests` and `asn1crypto`).
+- Unit tests, a TLS-enforcing end-to-end test, CI, and docs for every module (`ansible-doc`).
+
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| `gslbme.dns.zone` | Create, update, delete zones |
+| `gslbme.dns.record` | Add, update, remove records (`present`/`absent`, `exclusive`, `commit`) |
+| `gslbme.dns.zone_commit` | Publish pending changes (idempotent) |
+| `gslbme.dns.zone_info` | Read a zone, its pending-commit flag and optionally its records |
+
+Full option reference: `ansible-doc gslbme.dns.record` (and so on).
+
+## Installation
+
+Requires `ansible-core` >= 2.15 and Python >= 3.9. The modules run on the controller
+(`hosts: localhost` / `connection: local`), no agent and no extra libraries.
+
+```bash
+ansible-galaxy collection install gslbme.dns
+# or straight from Git:
+ansible-galaxy collection install git+https://github.com/gslbme/gslbme-ansible.git
+```
+
+`requirements.yml`:
+
+```yaml
+collections:
+  - name: gslbme.dns
+```
+
+## Quick start
+
+Keep the API password in Vault ([example](examples/group_vars/all/vault.yml.example)), then:
+
+```yaml
+- name: Publish example.com on GSLB.me
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:            # set credentials once for the whole play
+      username: "{{ gslbme_username }}"
+      password: "{{ gslbme_password }}"
+  tasks:
+    - name: Zone
+      gslbme.dns.zone:
+        zone: example.com
+        contact_email: hostmaster@example.com
+        ttl: 7200
+
+    - name: Records
+      gslbme.dns.record:
+        zone: example.com
+        name: "{{ item.name }}"
+        type: "{{ item.type }}"
+        value: "{{ item.value }}"
+        ttl: "{{ item.ttl | default(omit) }}"
+      loop:
+        - { name: www,  type: A,     value: 192.0.2.10 }
+        - { name: www,  type: A,     value: 192.0.2.11 }
+        - { name: "@",  type: MX,    value: "10 mail.example.com." }
+        - { name: mail, type: A,     value: 192.0.2.20 }
+        - { name: blog, type: CNAME, value: www.example.com. }
+
+    - name: Make the changes live (no-op when nothing is pending)
+      gslbme.dns.zone_commit:
+        zone: example.com
+```
+
+Preview without changing anything:
+
+```bash
+ansible-playbook site.yml --check --diff
+```
+
+More in [`examples/`](examples/): a zone only, a record sync, and a full zone with Vault.
+
+### Authentication options
+
+In order of preference: `module_defaults` + Ansible Vault variables, or the environment variables
+`GSLBME_USERNAME` / `GSLBME_PASSWORD` (handy in CI secrets), or per-task `username` / `password`.
+**Do not** put passwords on the command line (`-e password=...`): they end up in shell history and
+process listings. `username` and `password` also accept the legacy names `gslbme_username` and
+`gslbme_password`. `GSLBME_API_URL` overrides the endpoint (HTTPS only).
+
+## Typical workflow notes
+
+- Zone **creation** is effective immediately. Record changes and zone modifications become active only
+  after a **commit**. Call `zone_commit` once at the end of the play, or use `commit: true` on a
+  single `record` task.
+- `record` identifies a record by name, type **and value**. To *change* a value, use
+  `exclusive: true` with the new value (creates the new one, then removes the old).
+- Names are relative to the zone, `@` is the apex. Host names compare case-insensitively
+  and ignoring the trailing dot, so `Host.Example.` and `host.example` are the same.
+
+## Migrating from the legacy modules
+
+The old `library/` modules (`gslbme_zone`, `gslbme_record`, `gslbme_zone_commit`) are replaced by this
+collection. Parameter aliases keep most playbooks working with a rename of the module. See the
+[migration guide](docs/migration.md) for the full list of behavioural changes, including two
+**bug fixes in how records were matched** that you should read before upgrading.
+
+## Documentation
+
+- [Security](docs/security.md): threat model, what changed, credential handling, **rotate your API password**
+- [Migration guide](docs/migration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Development & testing](docs/development.md)
+- [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md)
+
+## Compatibility and status
+
+Developed against the public [REST API 2.0 documentation](https://docs.gslb.me/) and the behaviour of the
+original modules. The unit tests and the end-to-end test run against an in-memory/mock API, so please
+report any response-shape differences you meet on a real account (see
+[docs/development.md](docs/development.md#api-assumptions)). Geohost management is not covered yet, see the roadmap in the changelog.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).

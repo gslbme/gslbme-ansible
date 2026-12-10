@@ -1,0 +1,68 @@
+---
+# Exercised by tests/e2e/run.sh against the local mock API.
+- name: gslbme.dns end-to-end
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: test@example.com
+      password: api-password
+      api_url: "{{ api_url }}"
+      ca_path: "{{ ca_path | default(omit) }}"
+  tasks:
+    - name: Zone
+      gslbme.dns.zone:
+        zone: e2e.example
+        ttl: 7200
+      register: z1
+    - name: Zone again (idempotent)
+      gslbme.dns.zone:
+        zone: e2e.example
+        ttl: 7200
+      register: z2
+    - name: Records
+      gslbme.dns.record:
+        zone: e2e.example
+        name: "{{ item.name }}"
+        type: "{{ item.type }}"
+        value: "{{ item.value }}"
+        ttl: 600
+      loop:
+        - {name: www, type: A, value: 192.0.2.1}
+        - {name: www, type: A, value: 192.0.2.2}
+        - {name: mail, type: CNAME, value: Host.Example.}
+      register: r1
+    - name: Records again (idempotent)
+      gslbme.dns.record:
+        zone: e2e.example
+        name: "{{ item.name }}"
+        type: "{{ item.type }}"
+        value: "{{ item.value }}"
+        ttl: 600
+      loop:
+        - {name: www, type: A, value: 192.0.2.1}
+        - {name: www, type: A, value: 192.0.2.2}
+        - {name: mail, type: CNAME, value: host.example}
+      register: r2
+    - name: Commit
+      gslbme.dns.zone_commit:
+        zone: e2e.example
+      register: c1
+    - name: Commit again (nothing pending)
+      gslbme.dns.zone_commit:
+        zone: e2e.example
+      register: c2
+    - name: Info
+      gslbme.dns.zone_info:
+        zone: e2e.example
+        include_records: true
+      register: info
+    - name: Assertions
+      ansible.builtin.assert:
+        that:
+          - z1 is changed and z2 is not changed
+          - r1.results | selectattr('changed') | list | length == 3
+          - r2.results | selectattr('changed') | list | length == 0
+          - c1 is changed and c2 is not changed
+          - info.records | length == 3
+          - not info.needs_commit

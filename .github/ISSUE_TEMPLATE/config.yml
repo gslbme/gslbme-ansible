@@ -1,0 +1,6 @@
+---
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/gslbme/gslbme-ansible/security/advisories/new
+    about: Please report security issues privately.
