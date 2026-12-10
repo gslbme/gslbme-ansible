@@ -17,7 +17,7 @@ jobs:
       - name: Build
         run: ansible-galaxy collection build --force
       - name: GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: gslbme-dns-*.tar.gz
           generate_release_notes: true
