@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Minimal HTTPS mock of the GSLB.me REST API 2.0 for local end-to-end tests.
 
 Not a faithful emulation, only the endpoints the collection uses, with the

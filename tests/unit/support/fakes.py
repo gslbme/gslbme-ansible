@@ -57,4 +57,4 @@ class FakeClient(object):
         self.records = [r for r in self.records if r["id"] not in ids]
 
     def mutating_calls(self):
-        return [c for c in self.calls]
+        return list(self.calls)
