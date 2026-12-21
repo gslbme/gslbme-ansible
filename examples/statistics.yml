@@ -1,0 +1,31 @@
+---
+# Read zone and geohost statistics. Counters are cumulative.
+- name: GSLB.me statistics
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: "{{ gslbme_username }}"
+      password: "{{ gslbme_password }}"
+  tasks:
+    - name: Read the statistics of all zones
+      gslbme.dns.zone_stats_info:
+      register: zone_stats
+
+    - name: Show the queries of each zone
+      ansible.builtin.debug:
+        msg: "{{ item.zoneName }}: {{ item.totalRequests }} queries"
+      loop: "{{ zone_stats.zones }}"
+      loop_control:
+        label: "{{ item.zoneName }}"
+
+    - name: Read the statistics of all geohosts
+      gslbme.dns.geohost_stats_info:
+      register: geohost_stats
+
+    - name: Show how the responses are spread over the targets
+      ansible.builtin.debug:
+        msg: "{{ item.0.geohostName }}: {{ item.1.address }} {{ item.1.percentageResponses }}%"
+      loop: "{{ geohost_stats.geohosts | subelements('byTarget') }}"
+      loop_control:
+        label: "{{ item.0.geohostName }} {{ item.1.address }}"

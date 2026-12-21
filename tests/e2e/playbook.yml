@@ -44,6 +44,20 @@
         - {name: www, type: A, value: 192.0.2.2}
         - {name: mail, type: CNAME, value: host.example}
       register: r2
+    - name: TXT record with characters the API URL-decodes
+      gslbme.dns.record:
+        zone: e2e.example
+        name: k1._domainkey
+        type: TXT
+        value: "v=DKIM1; p=ab+c/d%20e="
+      register: t1
+    - name: TXT record again (idempotent)
+      gslbme.dns.record:
+        zone: e2e.example
+        name: k1._domainkey
+        type: TXT
+        value: "v=DKIM1; p=ab+c/d%20e="
+      register: t2
     - name: Commit
       gslbme.dns.zone_commit:
         zone: e2e.example
@@ -57,6 +71,33 @@
         zone: e2e.example
         include_records: true
       register: info
+    - name: Modify the zone (published immediately)
+      gslbme.dns.zone:
+        zone: e2e.example
+        ttl: 3600
+      register: z3
+    - name: Commit after a zone change (nothing pending)
+      gslbme.dns.zone_commit:
+        zone: e2e.example
+      register: c3
+    - name: Statistics of one zone
+      gslbme.dns.zone_stats_info:
+        zone: e2e.example
+      register: zs1
+    - name: Statistics of all zones
+      gslbme.dns.zone_stats_info:
+      register: zs2
+    - name: Statistics of a missing zone
+      gslbme.dns.zone_stats_info:
+        zone: missing.example
+      register: zs3
+    - name: Statistics of one geohost
+      gslbme.dns.geohost_stats_info:
+        geohost: gslb.e2e.example
+      register: gs1
+    - name: Statistics of all geohosts
+      gslbme.dns.geohost_stats_info:
+      register: gs2
     - name: Assertions
       ansible.builtin.assert:
         that:
@@ -64,5 +105,13 @@
           - r1.results | selectattr('changed') | list | length == 3
           - r2.results | selectattr('changed') | list | length == 0
           - c1 is changed and c2 is not changed
-          - info.records | length == 3
+          - info.records | length == 4
           - not info.needs_commit
+          - t1 is changed and t2 is not changed
+          - z3 is changed and not z3.needs_commit
+          - c3 is not changed
+          - zs1.zones[0].records == 4 and zs1.zones[0].rrsets == []
+          - zs2.zones == zs1.zones
+          - zs3.zones == []
+          - gs1.geohosts[0].byTarget[0].percentageResponses == 100.0
+          - gs2.geohosts == gs1.geohosts

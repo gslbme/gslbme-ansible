@@ -5,14 +5,14 @@
 ```
 plugins/module_utils/gslbme.py   API client + normalisation helpers (shared)
 plugins/doc_fragments/gslbme.py  Connection options documented once
-plugins/modules/                 zone, record, zone_commit, zone_info
+plugins/modules/                 zone, record, zone_commit, zone_info, zone_stats_info, geohost_stats_info
 tests/unit/                      pytest unit tests (no network)
 tests/e2e/                       TLS mock API + end-to-end playbook
 examples/                        Ready-to-adapt playbooks
 ```
 
 Each module keeps its logic in a pure function (`ensure_zone`, `ensure_record`, `commit_zone`,
-`zone_info`) that takes a *client* and a params dict, and `main()` is a thin wrapper. That is why the
+`zone_info`...) that takes a *client* and a params dict, and `main()` is a thin wrapper. That is why the
 unit tests can run the real logic against an in-memory fake (`tests/unit/support/fakes.py`) without
 touching Ansible internals.
 
@@ -34,21 +34,26 @@ collection imports exactly as it does when installed.
 
 ## API assumptions
 
-The client was written from the public API docs plus the behaviour of the legacy modules. Verify these
-against your account when making changes, they are all isolated in `plugins/module_utils/gslbme.py`:
+The client was checked against the REST API 3.0 documentation and source code, not against a live account.
+These assumptions are all isolated in `plugins/module_utils/gslbme.py`:
 
-- Zone endpoints: `GET/PUT/DELETE /zone/{zone}`, `POST /zone`, `POST /commit/zone/{zone}`; a missing zone returns HTTP 404.
+- Zone endpoints: `GET/PUT/DELETE /zone/{zone}`, `POST /zone`, `POST /commit/zone/{zone}`; a missing zone returns HTTP 404 with `returncode` 2.
+- `PUT /zone/{zone}` publishes the zone, including pending record changes. Record calls need a commit.
 - Zone GET returns `{"zone": {name, active, ttl, postmaster, needscommit, ...}}` with string values.
 - Record endpoints: `GET/POST/PUT/DELETE /record/{zone}` with `{"records": [...]}` bodies; GET returns the list under `rrset`
   (`extract_records` also tolerates `rrsets.rrset`, `records` and a single object).
 - Records carry `id`, `name`, `type`, `value`, `ttl`, `readonly`. Updates and deletes address records by `id`.
+- `POST /record/{zone}` URL-decodes each `value`, `PUT` does not. `create_records` encodes accordingly.
+- Configuration calls return numbers and booleans as strings, and a one-element list as an object.
+- Statistics (`/statistics/zone/{zone}`, `/statistics/zones`, `/statistics/geohost/{geohost}`, `/statistics/geohosts`) return real numbers,
+  booleans and arrays, and omit empty lists. HTTP 503 means the counters are temporarily unavailable.
 
 If the API differs, adjust the client/normalisers and add a unit test with the real payload.
 
 ## Releasing
 
 1. Update `version` in `galaxy.yml` and `CHANGELOG.md`.
-2. Tag: `git tag v1.0.0 && git push --tags`.
+2. Tag: `git tag v3.0.0 && git push --tags`.
 3. The `release` workflow builds the collection, creates a GitHub release, and publishes to Ansible Galaxy
    (requires the `GALAXY_API_KEY` repository secret).
 

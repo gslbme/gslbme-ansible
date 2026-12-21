@@ -1,6 +1,6 @@
 import pytest
 
-from ansible_collections.gslbme.dns.plugins.modules import record, zone, zone_commit, zone_info
+from ansible_collections.gslbme.dns.plugins.modules import geohost_stats_info, record, zone, zone_commit, zone_info, zone_stats_info
 from ansible_collections.gslbme.dns.plugins.module_utils.gslbme import GslbmeError
 from fakes import FakeClient
 
@@ -126,7 +126,7 @@ def test_zone_idempotent_and_partial_update_keeps_other_values():
     assert not zone.ensure_zone(c, zparams(ttl=7200, contact_email="H@Example.com"), False)["changed"]
     assert c.calls == []
     r = zone.ensure_zone(c, zparams(enabled=False), False)
-    assert r["changed"] and r["needs_commit"]
+    assert r["changed"] and not r["needs_commit"]  # the API commits zone changes itself
     payload = c.calls[0][2]
     assert payload["ttl"] == 7200 and payload["contactemail"] == "h@example.com" and payload["active"] is False
 
@@ -162,3 +162,29 @@ def test_zone_info():
     r = zone_info.zone_info(c, dict(CONN, zone=Z, include_records=True))
     assert r["exists"] and r["needs_commit"] and r["records"][0]["value"] == "1.1.1.1"
     assert zone_info.zone_info(FakeClient(), dict(CONN, zone=Z, include_records=True))["exists"] is False
+
+
+# ------------------------------------------------------------- statistics
+class StatsClient(object):
+    def zone_statistics(self, zone=None):
+        return [{"zoneName": zone or "all"}]
+
+    def geohost_statistics(self, geohost=None):
+        return [{"geohostName": geohost or "all"}]
+
+
+def test_stats_info_one_or_all():
+    c = StatsClient()
+    assert zone_stats_info.zone_stats_info(c, dict(CONN, zone="Example.com.")) == {"changed": False, "zones": [{"zoneName": Z}]}
+    assert zone_stats_info.zone_stats_info(c, dict(CONN, zone=None))["zones"] == [{"zoneName": "all"}]
+    assert geohost_stats_info.geohost_stats_info(c, dict(CONN, geohost="www." + Z))["geohosts"] == [{"geohostName": "www." + Z}]
+    assert geohost_stats_info.geohost_stats_info(c, dict(CONN, geohost=None))["geohosts"] == [{"geohostName": "all"}]
+
+
+def test_stats_info_rejects_invalid_names():
+    # An empty name (for example an undefined variable) must not silently select everything.
+    for bad in ("", "a/b"):
+        with pytest.raises(GslbmeError, match="Invalid zone name"):
+            zone_stats_info.zone_stats_info(StatsClient(), dict(CONN, zone=bad))
+        with pytest.raises(GslbmeError, match="Invalid geohost name"):
+            geohost_stats_info.geohost_stats_info(StatsClient(), dict(CONN, geohost=bad))

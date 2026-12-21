@@ -12,9 +12,10 @@ module: zone
 short_description: Manage GSLB.me DNS zones
 version_added: "1.0.0"
 description:
-  - Create, update or delete authoritative DNS zones on GSLB.me through the REST API 2.0.
+  - Create, update or delete authoritative DNS zones on GSLB.me through the REST API 3.0.
   - Idempotent, only calls the API to modify a zone when something differs.
-  - Zone creation is effective immediately. Zone modifications need a commit, see M(gslbme.dns.zone_commit).
+  - Creating, modifying and deleting a zone is effective immediately, no commit is needed.
+  - Modifying a zone also publishes any record changes of that zone that were waiting for a commit.
 extends_documentation_fragment:
   - gslbme.dns.gslbme
 options:
@@ -48,7 +49,7 @@ options:
     aliases: [contactemail]
   ttl:
     description:
-      - Default TTL of the zone in seconds. Defaults to V(3600) on creation.
+      - Default TTL of the zone in seconds, between 5 and 86400. Defaults to V(3600) on creation.
     type: int
 author:
   - GSLB.me contributors (@gslbme)
@@ -81,7 +82,9 @@ zone:
   type: dict
   sample: {name: example.com, active: true, ttl: 7200, contact_email: hostmaster@example.com, vanity_dns: false}
 needs_commit:
-  description: Whether the zone changes still have to be committed.
+  description:
+    - Whether the zone has record changes that still have to be committed.
+    - Always V(false) after a change, because the API publishes the zone when it is modified.
   returned: success
   type: bool
 diff:
@@ -202,7 +205,7 @@ def ensure_zone(client, params, check_mode):
     return {
         "changed": True,
         "zone": _public(zone, desired),
-        "needs_commit": True,
+        "needs_commit": False,  # the API commits the zone when it is modified
         "diff": {"before": _render(zone, current), "after": _render(zone, desired)},
     }
 

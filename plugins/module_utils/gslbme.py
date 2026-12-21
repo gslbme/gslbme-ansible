@@ -28,12 +28,15 @@ from ansible.module_utils.six.moves.urllib.parse import quote
 from ansible.module_utils.urls import ConnectionError as UrlsConnectionError
 from ansible.module_utils.urls import SSLValidationError, open_url
 
-DEFAULT_API_URL = "https://api.gslb.me/2.0"
-USER_AGENT = "gslbme-ansible/1.0"
+DEFAULT_API_URL = "https://api.gslb.me/3.0"
+USER_AGENT = "gslbme-ansible/3.0"
 DEFAULT_ZONE_TTL = 3600
 DEFAULT_RECORD_TTL = 3600
 RETRYABLE_STATUSES = (502, 503, 504)
 GET_ATTEMPTS = 3
+
+# "returncode" values of the API error bodies
+RETURNCODE_NOTFOUND = 2
 
 
 class GslbmeError(Exception):
@@ -168,7 +171,7 @@ def format_record(record):
 # HTTP client
 # --------------------------------------------------------------------------
 class GslbmeClient(object):
-    """Small, dependency-free client for the GSLB.me REST API 2.0."""
+    """Small, dependency-free client for the GSLB.me REST API 3.0."""
 
     def __init__(self, params):
         self.api_url = to_text(params.get("api_url") or DEFAULT_API_URL).rstrip("/")
@@ -259,14 +262,32 @@ class GslbmeClient(object):
 
     @classmethod
     def _http_error(cls, method, path, status, body):
-        if status in (401, 403):
-            msg = "Authentication failed (HTTP %d): check username/password (the API password may differ from the web password)." % status
+        if status == 401:
+            msg = "Authentication failed (HTTP 401): check username/password (the API password may differ from the web password)."
         else:
             msg = "%s %s failed with HTTP %d" % (method, path, status)
             detail = cls._api_message(body)
             if detail:
                 msg += ": " + detail
         return GslbmeError(msg, status=status, body=body)
+
+    def _get_or_none(self, path):
+        """GET ``path``, returning ``None`` if the API says the object does not exist.
+
+        A 404 that does not come from the API itself (wrong ``api_url``, or a
+        server without this API version) is an error, not a missing object.
+        """
+        status, body = self.request("GET", path, allow=(404,))
+        if status != 404:
+            return {} if body is None else body
+        if isinstance(body, dict) and to_int(body.get("returncode")) == RETURNCODE_NOTFOUND:
+            return None
+        raise GslbmeError(
+            "GET %s failed with HTTP 404 and the answer is not a GSLB.me API error: "
+            "check that api_url (%s) is a GSLB.me API base URL." % (path, self.api_url),
+            status=status,
+            body=body,
+        )
 
     # -- zones -------------------------------------------------------------
     @staticmethod
@@ -275,8 +296,8 @@ class GslbmeClient(object):
 
     def get_zone(self, zone):
         """Return the zone dict, or ``None`` if the zone does not exist."""
-        status, body = self.request("GET", self._zone_path(zone), allow=(404,))
-        if status == 404:
+        body = self._get_or_none(self._zone_path(zone))
+        if body is None:
             return None
         return body.get("zone", body) if isinstance(body, dict) else {}
 
@@ -301,7 +322,10 @@ class GslbmeClient(object):
         return extract_records(self.request("GET", self._record_path(zone))[1])
 
     def create_records(self, zone, records):
-        return self.request("POST", self._record_path(zone), {"records": records})[1]
+        # The API URL-decodes the value of records being created (and only
+        # then, not on update): unescaped, "+" would be stored as a space.
+        payload = [dict(r, value=quote(to_text(r["value"]).encode("utf-8"), safe="")) for r in records]
+        return self.request("POST", self._record_path(zone), {"records": payload})[1]
 
     def update_records(self, zone, records):
         return self.request("PUT", self._record_path(zone), {"records": records})[1]
@@ -309,12 +333,50 @@ class GslbmeClient(object):
     def delete_records(self, zone, records):
         return self.request("DELETE", self._record_path(zone), {"records": records})[1]
 
+    # -- statistics (API 3.0) ----------------------------------------------
+    def _get_statistics(self, path):
+        if self.api_url.endswith("/2.0"):
+            raise GslbmeError("Statistics need the GSLB.me API 3.0, but api_url is %s." % self.api_url)
+        return self._get_or_none("/statistics" + path)
+
+    def _list_statistics(self, kind, name):
+        """``kind`` is ``zone`` or ``geohost``. Returns a list, empty if ``name`` does not exist."""
+        if name is not None:
+            body = self._get_statistics("/%s/%s" % (kind, quote(name, safe="")))
+            return [] if body is None else [body]
+        return (self._get_statistics("/%ss" % kind) or {}).get(kind + "s") or []
+
+    def zone_statistics(self, zone=None):
+        """Statistics of one zone, or of every zone of the account."""
+        return [_fill_lists(z, ZONE_STATS_LISTS) for z in self._list_statistics("zone", zone)]
+
+    def geohost_statistics(self, geohost=None):
+        """Statistics of one geohost, or of every geohost of the account."""
+        return [_fill_lists(g, GEOHOST_STATS_LISTS) for g in self._list_statistics("geohost", geohost)]
+
+
+# The API omits empty lists. They are put back so playbooks can loop over them.
+ZONE_STATS_LISTS = ("rrsets",)
+GEOHOST_STATS_LISTS = ("byTarget", "byCountry", "byASN", "byISP", "byFwPolicy", "byFwReputation")
+
+
+def _fill_lists(stats, keys):
+    return dict(dict((key, []) for key in keys), **stats)
+
 
 _ZONE_RE = re.compile(r"^[a-z0-9_*.-]+$")
 
 
+def _validate_name(name, what):
+    name = normalize_zone_name(name)
+    if not name or not _ZONE_RE.match(name):
+        raise GslbmeError("Invalid %s name: %r" % (what, name))
+    return name
+
+
 def validate_zone_name(zone):
-    zone = normalize_zone_name(zone)
-    if not zone or not _ZONE_RE.match(zone):
-        raise GslbmeError("Invalid zone name: %r" % zone)
-    return zone
+    return _validate_name(zone, "zone")
+
+
+def validate_geohost_name(geohost):
+    return _validate_name(geohost, "geohost")
