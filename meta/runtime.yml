@@ -6,3 +6,5 @@ action_groups:
     - zone_info
     - zone_commit
     - record
+    - zone_stats_info
+    - geohost_stats_info

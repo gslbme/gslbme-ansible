@@ -45,7 +45,7 @@ options:
     type: str
   ttl:
     description:
-      - TTL in seconds. Defaults to V(3600) when a record is created.
+      - TTL in seconds, between 30 and 86400. Defaults to V(3600) when a record is created.
       - If omitted, the TTL of an existing record is left unchanged.
     type: int
   state:

@@ -14,7 +14,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$TMP/key.pem" -out "$TMP/cert.pem" 2>/dev/null
 python3 tests/e2e/mock_api.py --port "$PORT" --cert "$TMP/cert.pem" --key "$TMP/key.pem" 2>"$TMP/server.log" & SRV=$!
 sleep 1
-API="https://localhost:$PORT/2.0"
+API="https://localhost:$PORT/3.0"
 
 echo "== 1. untrusted certificate must be rejected =="
 if ansible-playbook tests/e2e/playbook.yml -e api_url="$API" >"$TMP/untrusted.log" 2>&1; then

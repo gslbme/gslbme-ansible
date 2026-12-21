@@ -24,7 +24,7 @@ class FakeClient(object):
         self.calls.append(("update_zone", zone, payload))
         self.zones[zone].update(
             active=str(payload["active"]).lower(), ttl=str(payload["ttl"]),
-            postmaster=payload["contactemail"], needscommit="true",
+            postmaster=payload["contactemail"], needscommit="false",
         )
 
     def delete_zone(self, zone):

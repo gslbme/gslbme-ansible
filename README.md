@@ -3,8 +3,8 @@
 [![CI](https://github.com/gslbme/gslbme-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/gslbme/gslbme-ansible/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-Manage [GSLB.me](https://gslb.me) authoritative DNS **zones** and **records** from Ansible
-through the [GSLB.me REST API 2.0](https://docs.gslb.me/): idempotent, check-mode and
+Manage [GSLB.me](https://gslb.me) authoritative DNS **zones** and **records** from Ansible, and read zone
+and geohost **statistics**, through the [GSLB.me REST API 3.0](https://docs.gslb.me/): idempotent, check-mode and
 `--diff` aware, and **secure by default**.
 
 ## Highlights
@@ -30,6 +30,8 @@ through the [GSLB.me REST API 2.0](https://docs.gslb.me/): idempotent, check-mod
 | `gslbme.dns.record` | Add, update, remove records (`present`/`absent`, `exclusive`, `commit`) |
 | `gslbme.dns.zone_commit` | Publish pending changes (idempotent) |
 | `gslbme.dns.zone_info` | Read a zone, its pending-commit flag and optionally its records |
+| `gslbme.dns.zone_stats_info` | Read query statistics of one zone or of all zones |
+| `gslbme.dns.geohost_stats_info` | Read statistics of one geohost or of all geohosts |
 
 Full option reference: `ansible-doc gslbme.dns.record` (and so on).
 
@@ -95,7 +97,25 @@ Preview without changing anything:
 ansible-playbook site.yml --check --diff
 ```
 
-More in [`examples/`](examples/): a zone only, a record sync, and a full zone with Vault.
+More in [`examples/`](examples/): a zone only, a record sync, a full zone with Vault, and statistics.
+
+### Statistics
+
+```yaml
+- name: Read the statistics of all zones
+  gslbme.dns.zone_stats_info:
+  register: stats
+
+- name: Show the queries of each zone
+  ansible.builtin.debug:
+    msg: "{{ item.zoneName }}: {{ item.totalRequests }}"
+  loop: "{{ stats.zones }}"
+```
+
+Counters are cumulative numbers and percentages are numbers between 0 and 100. For continuous
+monitoring, point Prometheus directly at the API's `/3.0/prometheus/zones` and
+`/3.0/prometheus/geohosts` endpoints instead of polling from Ansible. See
+[`examples/statistics.yml`](examples/statistics.yml).
 
 ### Authentication options
 
@@ -107,13 +127,20 @@ process listings. `username` and `password` also accept the legacy names `gslbme
 
 ## Typical workflow notes
 
-- Zone **creation** is effective immediately. Record changes and zone modifications become active only
-  after a **commit**. Call `zone_commit` once at the end of the play, or use `commit: true` on a
+- Creating, modifying or deleting a **zone** is effective immediately. Modifying a zone also publishes any
+  record changes that were pending in it. **Record** changes become active only after a **commit**. Call `zone_commit` once at the end of the play, or use `commit: true` on a
   single `record` task.
 - `record` identifies a record by name, type **and value**. To *change* a value, use
   `exclusive: true` with the new value (creates the new one, then removes the old).
+- Write record values as they should appear in DNS. The collection does the URL encoding the API needs.
 - Names are relative to the zone, `@` is the apex. Host names compare case-insensitively
   and ignoring the trailing dot, so `Host.Example.` and `host.example` are the same.
+
+## Upgrading to 3.0
+
+Version 3.0 of the collection uses the API 3.0 by default (`https://api.gslb.me/3.0`). Most playbooks need
+no change. See [what to check](docs/migration.md#upgrading-to-collection-30-api-30), in particular if you set `api_url` or
+`GSLBME_API_URL`, or if you URL-encoded record values yourself.
 
 ## Migrating from the legacy modules
 
@@ -132,8 +159,8 @@ collection. Parameter aliases keep most playbooks working with a rename of the m
 
 ## Compatibility and status
 
-Developed against the public [REST API 2.0 documentation](https://docs.gslb.me/) and the behaviour of the
-original modules. The unit tests and the end-to-end test run against an in-memory/mock API, so please
+Developed against the public [REST API 3.0 documentation](https://docs.gslb.me/) and the REST API 3.0
+source code. The unit tests and the end-to-end test run against an in-memory/mock API, so please
 report any response-shape differences you meet on a real account (see
 [docs/development.md](docs/development.md#api-assumptions)). Geohost management is not covered yet, see the roadmap in the changelog.
 

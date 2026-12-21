@@ -48,12 +48,12 @@ def test_request_passes_verification_and_credentials_to_open_url(monkeypatch):
     assert seen["validate_certs"] is True
     assert seen["ca_path"] == "/etc/ca.pem"
     assert seen["force_basic_auth"] is True
-    assert seen["url"] == "https://api.gslb.me/2.0/zone/x"
+    assert seen["url"] == "https://api.gslb.me/3.0/zone/x"
 
 
 def test_plain_http_is_refused():
     with pytest.raises(mu.GslbmeError, match="https"):
-        mu.GslbmeClient(dict(PARAMS, api_url="http://api.gslb.me/2.0"))
+        mu.GslbmeClient(dict(PARAMS, api_url="http://api.gslb.me/3.0"))
 
 
 def test_tls_failure_refuses_and_hints_ca_path(monkeypatch):
@@ -105,7 +105,7 @@ def test_writes_are_not_retried(monkeypatch):
 
 def test_404_means_zone_missing(monkeypatch):
     def nf(*a, **k):
-        raise http_error(404)
+        raise http_error(404, {"message": "Zone not found", "returncode": "2"})
 
     monkeypatch.setattr(mu, "open_url", nf)
     assert mu.GslbmeClient(PARAMS).get_zone("nope") is None
@@ -156,3 +156,89 @@ def test_urllib_wrapped_ssl_failure_is_reported_as_tls_and_not_retried(monkeypat
     with pytest.raises(mu.GslbmeError, match="TLS certificate validation failed"):
         mu.GslbmeClient(PARAMS).request("GET", "/zone/x")
     assert len(calls) == 1
+
+
+def test_404_not_from_the_api_is_an_error(monkeypatch):
+    def nf(*a, **k):
+        raise http_error(404)
+
+    monkeypatch.setattr(mu, "open_url", nf)
+    with pytest.raises(mu.GslbmeError, match="api_url"):
+        mu.GslbmeClient(PARAMS).get_zone("example.com")
+
+
+def test_403_reports_the_api_message(monkeypatch):
+    def forbidden(*a, **k):
+        raise http_error(403, {"message": "Zone already exists", "returncode": "6"})
+
+    monkeypatch.setattr(mu, "open_url", forbidden)
+    with pytest.raises(mu.GslbmeError, match="HTTP 403: Zone already exists"):
+        mu.GslbmeClient(PARAMS).create_zone({"name": "x"})
+
+
+def test_record_values_are_url_encoded_on_create_only(monkeypatch):
+    sent = []
+
+    def fake(url, **kw):
+        sent.append((kw["method"], json.loads(kw["data"])["records"][0]["value"]))
+        return Resp({"message": "Done", "returncode": "0"})
+
+    monkeypatch.setattr(mu, "open_url", fake)
+    client = mu.GslbmeClient(PARAMS)
+    record = {"id": "1", "name": "k", "type": "TXT", "value": "p=a+b/c 100%", "ttl": 60}
+    client.create_records("x", [record])
+    client.update_records("x", [record])
+    assert sent == [("POST", "p%3Da%2Bb%2Fc%20100%25"), ("PUT", "p=a+b/c 100%")]
+    assert record["value"] == "p=a+b/c 100%"
+
+
+def stats_client(monkeypatch, answer):
+    urls = []
+
+    def fake(url, **kw):
+        urls.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return Resp(answer)
+
+    monkeypatch.setattr(mu, "open_url", fake)
+    return mu.GslbmeClient(PARAMS), urls
+
+
+def test_zone_statistics_one_and_all(monkeypatch):
+    one = {"zoneName": "x.com", "active": False, "records": 2, "totalRequests": 0}
+    client, urls = stats_client(monkeypatch, one)
+    assert client.zone_statistics("x.com") == [dict(one, rrsets=[])]
+    client, all_urls = stats_client(monkeypatch, {"zones": [one]})
+    assert client.zone_statistics() == [dict(one, rrsets=[])]
+    assert urls + all_urls == ["https://api.gslb.me/3.0/statistics/zone/x.com", "https://api.gslb.me/3.0/statistics/zones"]
+
+
+def test_geohost_statistics_one_and_all(monkeypatch):
+    one = {"geohostName": "g.x.com", "totalRequests": 1, "byISP": [{"name": "ISP", "totalRequests": 1, "percentageRequests": 100.0}]}
+    client, urls = stats_client(monkeypatch, one)
+    result = client.geohost_statistics("g.x.com")[0]
+    assert result["byISP"] == one["byISP"] and result["byTarget"] == [] and result["byFwPolicy"] == []
+    client, all_urls = stats_client(monkeypatch, {"geohosts": [one]})
+    assert client.geohost_statistics() == [result]
+    assert urls + all_urls == ["https://api.gslb.me/3.0/statistics/geohost/g.x.com", "https://api.gslb.me/3.0/statistics/geohosts"]
+
+
+@pytest.mark.parametrize("empty", [{}, None])
+def test_statistics_of_an_account_without_objects(monkeypatch, empty):
+    client, urls = stats_client(monkeypatch, empty)
+    assert client.zone_statistics() == [] and client.geohost_statistics() == []
+
+
+def test_statistics_missing_object_is_empty_and_unavailable_is_an_error(monkeypatch):
+    client, urls = stats_client(monkeypatch, http_error(404, {"message": "Zone not found", "returncode": "2"}))
+    assert client.zone_statistics("nope.com") == []
+    client, urls = stats_client(monkeypatch, http_error(503, {"message": "Statistics temporarily unavailable", "returncode": "4"}))
+    with pytest.raises(mu.GslbmeError, match="HTTP 503"):
+        client.zone_statistics("x.com")
+    assert len(urls) == mu.GET_ATTEMPTS
+
+
+def test_statistics_need_api_3():
+    with pytest.raises(mu.GslbmeError, match="need the GSLB.me API 3.0"):
+        mu.GslbmeClient(dict(PARAMS, api_url="https://api.gslb.me/2.0")).zone_statistics()

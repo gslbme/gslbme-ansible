@@ -30,7 +30,7 @@ options:
       - Base URL of the GSLB.me REST API. Must be C(https://).
       - If omitted, the E(GSLBME_API_URL) environment variable is used, then the public API.
     type: str
-    default: https://api.gslb.me/2.0
+    default: https://api.gslb.me/3.0
   validate_certs:
     description:
       - Verify the TLS certificate of the API endpoint.
@@ -51,5 +51,5 @@ options:
 notes:
   - Supports C(check_mode) and C(diff).
   - Connection options can be set once for a play with C(module_defaults) and the C(group/gslbme.dns.gslbme) action group.
-  - Changes to records (and zone modifications) only become active after the zone is committed, see M(gslbme.dns.zone_commit).
+  - Changes to records only become active after the zone is committed, see M(gslbme.dns.zone_commit).
 """
