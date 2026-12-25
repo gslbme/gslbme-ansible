@@ -26,4 +26,21 @@ if grep -q "mock-api:" "$TMP/server.log"; then echo "FAIL: server saw a request 
 
 echo "== 2. trusted via ca_path must succeed =="
 ansible-playbook tests/e2e/playbook.yml -e api_url="$API" -e ca_path="$TMP/cert.pem"
+
+echo "== 3. geohosts, targets, health checks and alerts =="
+ansible-playbook tests/e2e/geohost.yml -e api_url="$API" -e ca_path="$TMP/cert.pem"
+
+echo "== 4. geohost example: preview before the zone exists, run, run again =="
+cat >"$TMP/vars.yml" <<EOF
+gslbme_username: test@example.com
+gslbme_password: api-password
+EOF
+export GSLBME_API_URL="$API" SSL_CERT_FILE="$TMP/cert.pem"
+example() { ansible-playbook examples/geohost_failover.yml -e @"$TMP/vars.yml" "$@" | tee "$TMP/example.log"; }
+example --check
+grep -q "changed=4 .*failed=0" "$TMP/example.log" || { echo "FAIL: unexpected preview"; exit 1; }
+example
+grep -q "changed=4 .*failed=0" "$TMP/example.log" || { echo "FAIL: unexpected first run"; exit 1; }
+example
+grep -q "changed=0 .*failed=0" "$TMP/example.log" || { echo "FAIL: example is not idempotent"; exit 1; }
 echo "E2E OK"

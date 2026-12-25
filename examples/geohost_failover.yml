@@ -1,0 +1,52 @@
+---
+# Active-standby between two datacenters, with a health check and an e-mail alert.
+#
+# Create the health check and the alert in the GSLB.me web interface first, because the API
+# can only read them, and write their names below. Preview everything, also before the zone exists:
+#   ansible-playbook examples/geohost_failover.yml --check --diff --ask-vault-pass
+- name: Failover between two datacenters
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: "{{ gslbme_username }}"
+      password: "{{ gslbme_password }}"
+  vars:
+    zone_name: example.com
+    geohost_name: app
+    health_check: TCP/443
+    alert: HTML Mail to support
+    datacenters:
+      - { address: 192.0.2.10, alias: milan.example.com, priority: 1 }  # preferred
+      - { address: 198.51.100.10, alias: dublin.example.com, priority: 2 }  # standby
+  tasks:
+    - name: Zone
+      gslbme.dns.zone:
+        zone: "{{ zone_name }}"
+        contact_email: "hostmaster@{{ zone_name }}"
+
+    - name: Geohost that answers with the preferred healthy datacenter
+      gslbme.dns.geohost:
+        zone: "{{ zone_name }}"
+        name: "{{ geohost_name }}"
+        algorithm: priority
+        ttl: 30
+        alerts:
+          - "{{ alert }}"
+
+    - name: Datacenters and their health check
+      gslbme.dns.geohost_target:
+        geohost: "{{ geohost_name }}.{{ zone_name }}"
+        address: "{{ item.address }}"
+        alias: "{{ item.alias }}"
+        priority: "{{ item.priority }}"
+        schedule: 30
+        checks:
+          - "{{ health_check }}"
+      loop: "{{ datacenters }}"
+      loop_control:
+        label: "{{ item.address }}"
+
+    - name: Make the geohost live (no-op when nothing is pending)
+      gslbme.dns.geohost_commit:
+        geohost: "{{ geohost_name }}.{{ zone_name }}"

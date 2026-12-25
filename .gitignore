@@ -9,3 +9,4 @@ tests/output/
 examples/group_vars/all/vault.yml
 *.vault
 .env
+.ansible/

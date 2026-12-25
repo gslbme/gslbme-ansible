@@ -54,6 +54,7 @@ from ansible_collections.gslbme.dns.plugins.module_utils.gslbme import (
     GslbmeClient,
     GslbmeError,
     api_bool,
+    exit_with_result,
     gslbme_argument_spec,
     validate_zone_name,
 )
@@ -62,6 +63,9 @@ from ansible_collections.gslbme.dns.plugins.module_utils.gslbme import (
 def commit_zone(client, params, check_mode):
     zone = validate_zone_name(params["zone"])
     existing = client.get_zone(zone)
+    if existing is None and check_mode:
+        warning = "Zone %s does not exist. Check mode assumes that an earlier task creates it." % zone
+        return {"changed": True, "committed": True, "warnings": [warning]}
     if existing is None:
         raise GslbmeError("Zone %s does not exist." % zone, status=404)
     pending = api_bool(existing.get("needscommit", False))
@@ -83,7 +87,7 @@ def main():
         result = commit_zone(GslbmeClient(module.params), module.params, module.check_mode)
     except GslbmeError as exc:
         module.fail_json(msg=to_text(exc), status=exc.status)
-    module.exit_json(**result)
+    exit_with_result(module, result)
 
 
 if __name__ == "__main__":

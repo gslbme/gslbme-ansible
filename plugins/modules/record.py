@@ -148,6 +148,7 @@ from ansible_collections.gslbme.dns.plugins.module_utils.gslbme import (
     DEFAULT_RECORD_TTL,
     GslbmeClient,
     GslbmeError,
+    exit_with_result,
     format_record,
     gslbme_argument_spec,
     normalize_record_name,
@@ -222,7 +223,13 @@ def ensure_record(client, params, check_mode):
         raise GslbmeError("value is required when state=present.")
 
     name_key = normalize_record_name(desired["name"])
+    warnings = []
     existing = client.list_records(zone)
+    if existing is None:
+        if not check_mode:
+            raise GslbmeError("Zone %s does not exist." % zone, status=404)
+        warnings.append("Zone %s does not exist. Check mode assumes that an earlier task creates it." % zone)
+        existing = []
     rrset = [r for r in existing if normalize_record_name(r["name"]) == name_key and r["type"] == desired["type"]]
 
     create, update, delete = plan_changes(rrset, desired, state, params.get("exclusive", False))
@@ -253,6 +260,7 @@ def ensure_record(client, params, check_mode):
         "deleted": delete,
         "needs_commit": changed and not committed,
         "committed": committed,
+        "warnings": warnings,
         "diff": {
             "before": "\n".join(before) + "\n" if before else "",
             "after": "\n".join(after) + "\n" if after else "",
@@ -281,7 +289,7 @@ def main():
         result = ensure_record(GslbmeClient(module.params), module.params, module.check_mode)
     except GslbmeError as exc:
         module.fail_json(msg=to_text(exc), status=exc.status)
-    module.exit_json(**result)
+    exit_with_result(module, result)
 
 
 if __name__ == "__main__":
