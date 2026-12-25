@@ -52,4 +52,5 @@ notes:
   - Supports C(check_mode) and C(diff).
   - Connection options can be set once for a play with C(module_defaults) and the C(group/gslbme.dns.gslbme) action group.
   - Changes to records only become active after the zone is committed, see M(gslbme.dns.zone_commit).
+  - Changes to geohosts and targets only become active after the geohost is committed, see M(gslbme.dns.geohost_commit).
 """

@@ -1,0 +1,142 @@
+---
+# Exercised by tests/e2e/run.sh against the local mock API, after playbook.yml.
+- name: gslbme.dns geohosts end-to-end
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/gslbme.dns.gslbme:
+      username: "{{ gslbme_username | default('test@example.com') }}"
+      password: "{{ gslbme_password | default('api-password') }}"
+      api_url: "{{ api_url }}"
+      ca_path: "{{ ca_path | default(omit) }}"
+  vars:
+    zone_name: geo-e2e.org
+    check: TCP/80
+    other_check: TCP/443
+    alert: HTML Mail to support
+  tasks:
+    - name: Zone
+      gslbme.dns.zone:
+        zone: "{{ zone_name }}"
+    - name: Weighted geohost
+      gslbme.dns.geohost: &geohost
+        zone: "{{ zone_name }}"
+        name: App
+        algorithm: weighted
+        ttl: 30
+        alerts: ["{{ alert }}"]
+      register: g1
+    - name: Weighted geohost again (idempotent)
+      gslbme.dns.geohost: *geohost
+      register: g2
+    - name: Targets
+      gslbme.dns.geohost_target: &target
+        geohost: "app.{{ zone_name }}"
+        address: "{{ item.address }}"
+        weight: "{{ item.weight }}"
+        checks: ["{{ check }}", "{{ other_check }}"]
+      loop: &targets
+        - {address: 192.0.2.1, weight: 30}
+        - {address: 192.0.2.2, weight: 70}
+      register: t1
+    - name: Targets again (idempotent)
+      gslbme.dns.geohost_target: *target
+      loop: *targets
+      register: t2
+    - name: Commit
+      gslbme.dns.geohost_commit:
+        geohost: "app.{{ zone_name }}"
+      register: c1
+    - name: Commit again (nothing pending)
+      gslbme.dns.geohost_commit:
+        geohost: "app.{{ zone_name }}"
+      register: c2
+    - name: Change one target and commit it
+      gslbme.dns.geohost_target:
+        geohost: "app.{{ zone_name }}"
+        address: 192.0.2.2
+        checks: ["{{ check }}"]
+        enabled: false
+        commit: true
+      register: t3
+    - name: Change the geohost, keeping its alert
+      gslbme.dns.geohost:
+        zone: "{{ zone_name }}"
+        name: app
+        replies: 2
+      register: g3
+    - name: Read the geohost
+      gslbme.dns.geohost_info:
+        geohost: "app.{{ zone_name }}"
+      register: i1
+    - name: Read the geohosts of the zone
+      gslbme.dns.geohost_info:
+        zone: "{{ zone_name }}"
+      register: i2
+    - name: Unknown health check
+      gslbme.dns.geohost_target:
+        geohost: "app.{{ zone_name }}"
+        address: 192.0.2.3
+        checks: [no such check]
+      register: f1
+      failed_when: "'does not exist in this account' not in f1.msg | default('')"
+    - name: Record with the name of a new geohost
+      gslbme.dns.record:
+        zone: "{{ zone_name }}"
+        name: static
+        type: A
+        value: 192.0.2.9
+    - name: Geohost with the name of a record
+      gslbme.dns.geohost:
+        zone: "{{ zone_name }}"
+        name: static
+      register: f2
+      failed_when: "'already has DNS records' not in f2.msg | default('')"
+    - name: Health checks
+      gslbme.dns.check_info:
+      register: checks
+    - name: Alerts
+      gslbme.dns.alert_info:
+      register: alerts
+    - name: Remove a target
+      gslbme.dns.geohost_target: &absent
+        geohost: "app.{{ zone_name }}"
+        address: 192.0.2.1
+        state: absent
+      register: t4
+    - name: Remove a target again (idempotent)
+      gslbme.dns.geohost_target: *absent
+      register: t5
+    - name: Remove the geohost
+      gslbme.dns.geohost: &geohost_absent
+        zone: "{{ zone_name }}"
+        name: app
+        state: absent
+      register: g4
+    - name: Remove the geohost again (idempotent)
+      gslbme.dns.geohost: *geohost_absent
+      register: g5
+    - name: Remove the zone
+      gslbme.dns.zone:
+        zone: "{{ zone_name }}"
+        state: absent
+    - name: Assertions
+      ansible.builtin.assert:
+        that:
+          - g1 is changed and g1.needs_commit and g1.geohost.fqdn == 'app.' ~ zone_name
+          - g2 is not changed and g2.needs_commit
+          - t1 is changed and t2 is not changed
+          - t1.results[0].target.required_checks == 2
+          - c1 is changed and c2 is not changed
+          - t3 is changed and t3.committed and not t3.needs_commit
+          - t3.target.weight == 70 and t3.target.required_checks == 1
+          - g3 is changed and g3.geohost.alerts | map(attribute='name') == [alert]
+          - i1.geohosts == i2.geohosts
+          - i1.geohosts[0].replies == 2 and i1.geohosts[0].alerts | length == 1
+          - i1.geohosts[0].targets | map(attribute='weight') | sort == [30, 70]
+          - i1.geohosts[0].targets | rejectattr('enabled') | map(attribute='address') == ['192.0.2.2']
+          - check in checks.checks | map(attribute='name')
+          - alert in alerts.alerts | map(attribute='name')
+          - "'s3cret' not in checks | string and 'k3y' not in alerts | string"
+          - t4 is changed and t5 is not changed
+          - g4 is changed and g5 is not changed

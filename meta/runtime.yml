@@ -8,3 +8,9 @@ action_groups:
     - record
     - zone_stats_info
     - geohost_stats_info
+    - geohost
+    - geohost_target
+    - geohost_commit
+    - geohost_info
+    - check_info
+    - alert_info

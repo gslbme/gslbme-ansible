@@ -1,13 +1,14 @@
 ---
 namespace: gslbme
 name: dns
-version: 3.0.0
+version: 3.1.0
 readme: README.md
 authors:
   - GSLB.me contributors
 description: >-
-  Ansible collection to manage GSLB.me authoritative DNS zones and records and
-  read their statistics through the GSLB.me REST API 3.0, with TLS verification enabled by default.
+  Ansible collection to manage GSLB.me authoritative DNS zones, records, geohosts
+  and targets, and to read statistics, through the GSLB.me REST API 3.0, with TLS
+  verification enabled by default.
 license:
   - GPL-3.0-or-later
 tags:

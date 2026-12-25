@@ -2,6 +2,19 @@
 
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/), versioning follows [SemVer](https://semver.org/).
 
+## [3.1.0]
+
+### Added
+- `geohost`, `geohost_target` and `geohost_commit`: manage geohosts, their targets, and the health checks and alerts attached to them.
+  Health checks and alerts are given by name or id. The API can only read them, so create them in the GSLB.me web interface.
+- `geohost_info`, `check_info` and `alert_info`: read geohosts with their targets, and the health checks and alerts of the account.
+  Credentials in the parameters of health checks and alerts are hidden.
+- `examples/geohost_failover.yml`: active-standby between two datacenters.
+
+### Fixed
+- `record` and `zone_commit` failed in check mode if the zone did not exist yet, so `--check` could not preview a playbook that also
+  creates the zone. They now show a warning and assume that an earlier task creates it.
+
 ## [3.0.0]
 
 The collection now uses the GSLB.me REST API 3.0. The version number follows the API version.
@@ -45,5 +58,4 @@ Complete rewrite of the legacy `library/` modules as the `gslbme.dns` Ansible co
 - Dependency on `requests` and `asn1crypto`.
 
 ### Roadmap
-- Geohost management (`geohost`, checks, balancing algorithms).
 - Bulk record module to reduce API round trips.
