@@ -213,4 +213,4 @@ report any response-shape differences you meet on a real account (see
 
 ## License
 
-Apache License, Version 2.0 — see [LICENSE.md](/LICENSE.md)
+Apache License, Version 2.0 — see [LICENSE](/LICENSE)
